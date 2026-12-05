@@ -4,7 +4,7 @@ name: Build desktop installers
 # each packaged editor with a real import, edit and export, and leaves a DRAFT
 # release v<version> with every installer and update feed. The source comes from
 # a private draft release (source_tag) uploaded by
-# apps/desktop/scripts/release-desktop.ps1 in devlabspro/ai-video-editor; draft
+# apps/editor/scripts/release-desktop.ps1 in devlabspro/ai-video-editor; draft
 # releases and their files are visible only to people with write access.
 on:
   workflow_dispatch:
@@ -53,19 +53,19 @@ jobs:
         run: |
           npm --prefix src/renderer ci --no-audit --no-fund
           npm --prefix src/frontend ci --no-audit --no-fund
-          npm --prefix src/apps/desktop ci --no-audit --no-fund
-          npm --prefix src/apps/desktop version "${{ inputs.version }}" --no-git-tag-version --allow-same-version
+          npm --prefix src/apps/editor ci --no-audit --no-fund
+          npm --prefix src/apps/editor version "${{ inputs.version }}" --no-git-tag-version --allow-same-version
       - name: Desktop routing and lifecycle tests
         shell: bash
-        run: npm --prefix src/apps/desktop test
+        run: npm --prefix src/apps/editor test
       - name: Assemble the local editor
         shell: bash
         run: |
           ulimit -n 65536 2>/dev/null || ulimit -n 10240 || true
-          node src/apps/desktop/scripts/build-stack.mjs
+          node src/apps/editor/scripts/build-stack.mjs
       - name: Package
         shell: bash
-        working-directory: src/apps/desktop
+        working-directory: src/apps/editor
         run: |
           # macOS allows 256 open files by default; the bundle has ~40k files.
           ulimit -n 65536 2>/dev/null || ulimit -n 10240 || true
@@ -79,14 +79,14 @@ jobs:
       - name: Packaged shell startup, settings and shutdown
         timeout-minutes: 10
         shell: bash
-        working-directory: src/apps/desktop
+        working-directory: src/apps/editor
         run: |
           app=$(find dist -name app.asar -print -quit)
           test -n "$app"
           WONDER_COMET_STACK="$(dirname "$app")/stack" node tests/desktop.cjs "$app"
       - name: Smoke-test the packaged editor (import, edit, 1080p export)
         shell: bash
-        working-directory: src/apps/desktop
+        working-directory: src/apps/editor
         run: |
           ulimit -n 65536 2>/dev/null || ulimit -n 10240 || true
           node scripts/smoke-test.mjs --full
@@ -103,11 +103,11 @@ jobs:
           name: ${{ matrix.name }}
           if-no-files-found: error
           path: |
-            src/apps/desktop/dist/*.exe
-            src/apps/desktop/dist/*.dmg
-            src/apps/desktop/dist/*.zip
-            src/apps/desktop/dist/latest*.yml
-            src/apps/desktop/dist/*.blockmap
+            src/apps/editor/dist/*.exe
+            src/apps/editor/dist/*.dmg
+            src/apps/editor/dist/*.zip
+            src/apps/editor/dist/latest*.yml
+            src/apps/editor/dist/*.blockmap
 
   release:
     needs: build
