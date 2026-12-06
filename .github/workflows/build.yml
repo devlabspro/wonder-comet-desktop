@@ -144,6 +144,25 @@ jobs:
             --title "Wonder Comet ${{ inputs.version }}" \
             --notes "Windows: WonderComet-Setup.exe · Mac (Apple silicon): WonderComet-mac-arm64.dmg · Mac (Intel): WonderComet-mac-x64.dmg. Install steps: https://wondercomet.com/download" \
             "${assets[@]}"
+
+  # The source draft is temporary build input: remove it however the build ended
+  # (success, failure or cancel), so none are left behind. Only ever a draft named source-*.
+  remove-source:
+    needs: [build, install-check, release]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_TAG: ${{ inputs.source_tag }}
+    steps:
       - name: Remove the source draft
-        if: success()
-        run: gh release delete "${{ inputs.source_tag }}" --repo "${{ github.repository }}" --yes
+        run: |
+          case "$SOURCE_TAG" in source-*) ;; *) echo "Not a source draft tag; left alone."; exit 0 ;; esac
+          draft=$(gh release list --repo "${{ github.repository }}" --limit 100 --json tagName,isDraft \
+            --jq ".[] | select(.tagName == \"$SOURCE_TAG\") | .isDraft")
+          if [ "$draft" = "true" ]; then
+            gh release delete "$SOURCE_TAG" --repo "${{ github.repository }}" --yes
+          else
+            echo "No draft named $SOURCE_TAG; nothing removed."
+          fi

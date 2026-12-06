@@ -88,13 +88,18 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/install-check.sh uninstall
 
+      - name: Collect logs
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/wc-install-logs"
+          cp -R "$RUNNER_TEMP/wc-install-profile/logs" "$RUNNER_TEMP/wc-install-logs/profile-logs" 2>/dev/null || true
+          cp "$RUNNER_TEMP/wc-install-app.log" "$RUNNER_TEMP/wc-install-logs/" 2>/dev/null || true
+          cp -R "$HOME/Library/Logs/Wonder Comet" "$RUNNER_TEMP/wc-install-logs/mac-logs" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: ${{ matrix.name }}-install-check-logs
           retention-days: 7
           if-no-files-found: ignore
-          path: |
-            ${{ runner.temp }}/wc-install-profile/logs
-            ${{ runner.temp }}/wc-install-app.log
-            ~/Library/Logs/Wonder Comet
+          path: ${{ runner.temp }}/wc-install-logs

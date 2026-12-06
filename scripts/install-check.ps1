@@ -74,9 +74,10 @@ if ($Phase -eq 'launch') {
     } 420 'the API and studio health endpoints'
     Write-Host ('API health:    ' + (Get-Health 'http://127.0.0.1:47821/api/health' | ConvertTo-Json -Compress))
     Write-Host ('Studio health: ' + (Get-Health 'http://127.0.0.1:47820/api/health' | ConvertTo-Json -Compress))
-    $page = Invoke-WebRequest -Uri 'http://127.0.0.1:47820/studio' -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 -ErrorAction SilentlyContinue
-    if (-not $page -or [int]$page.StatusCode -ge 400) { throw "The studio page did not answer (status $([int]$page.StatusCode))." }
-    Write-Host "Studio page answered $([int]$page.StatusCode)."
+    # Not signed in from here, so a redirect to the sign-in page is a good answer too.
+    $code = (& curl.exe -s -o NUL -w '%{http_code}' --max-time 30 'http://127.0.0.1:47820/studio')
+    if ($code -notmatch '^[23]\d\d$') { throw "The studio page did not answer (status $code)." }
+    Write-Host "Studio page answered $code."
     if (Test-Path (Join-Path $profileDir 'data')) { Write-Host 'The throwaway profile holds the library.' }
     else { Write-Host '::warning::The library was not created in the throwaway profile folder.' }
 
