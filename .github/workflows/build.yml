@@ -109,8 +109,14 @@ jobs:
             src/apps/editor/dist/latest*.yml
             src/apps/editor/dist/*.blockmap
 
-  release:
+  # Runs each installer the way a person would (install, start, health, quit, uninstall)
+  # before any draft release is made. See installer-check.yml.
+  install-check:
     needs: build
+    uses: ./.github/workflows/installer-check.yml
+
+  release:
+    needs: [build, install-check]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

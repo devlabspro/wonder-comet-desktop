@@ -1,0 +1,78 @@
+name: Nightly export test
+
+# Builds the local editor from a source archive of the working branch and runs the real
+# import, first cut and 1080p export (apps/editor/scripts/smoke-test.mjs --full) on Windows.
+# No installer is packaged and no release is made. Started each night by
+# scripts/automation/nightly-export.ps1 in devlabspro/ai-video-editor, which uploads the
+# source as a private draft release, waits for this run and reports the result there.
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: Draft release tag holding source.tar.gz
+        required: true
+      commit:
+        description: Commit being tested (shown in the run name)
+        required: true
+
+run-name: Nightly export test ${{ inputs.commit }}
+
+permissions:
+  contents: write # draft releases are only readable, and removable, with write access
+
+concurrency:
+  group: nightly-export
+  cancel-in-progress: true
+
+jobs:
+  export:
+    name: windows-x64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Fetch source
+        timeout-minutes: 10
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.source_tag }}" --repo "${{ github.repository }}" --pattern source.tar.gz --dir .
+          mkdir src && tar -xzf source.tar.gz -C src && rm source.tar.gz
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          npm --prefix src/renderer ci --no-audit --no-fund
+          npm --prefix src/frontend ci --no-audit --no-fund
+          npm --prefix src/apps/editor ci --no-audit --no-fund
+      - name: Assemble the local editor
+        timeout-minutes: 60
+        shell: bash
+        run: node src/apps/editor/scripts/build-stack.mjs
+      - name: Import, edit and 1080p export
+        timeout-minutes: 30
+        shell: bash
+        working-directory: src/apps/editor
+        run: node scripts/smoke-test.mjs --full --stack build/stack
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: nightly-export-logs
+          retention-days: 7
+          path: ${{ runner.temp }}/wc-smoke-*/logs
+          if-no-files-found: ignore
+      - name: Remove the source draft
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "${{ inputs.source_tag }}" in
+            nightly-source-*) gh release delete "${{ inputs.source_tag }}" --repo "${{ github.repository }}" --yes || true ;;
+            *) echo "Not a nightly source draft; left alone." ;;
+          esac

@@ -1,0 +1,100 @@
+name: Installer check
+
+# Installs the real installers the way a person would and starts the installed program:
+# Windows runs WonderComet-Setup.exe silently, starts Wonder Comet with a throwaway profile,
+# waits for the studio and API health endpoints, closes it, confirms ports 47820 and 47821
+# are released and runs the uninstaller. macOS mounts the .dmg, copies the app out and does
+# the same. Every step has a ten-minute limit, so a hang cannot hold a runner for hours.
+#
+# Called by "Build desktop installers" on the files it just built, before the draft release
+# is made. Run it by hand against an existing release (drafts included) with:
+#   gh workflow run installer-check.yml --repo devlabspro/wonder-comet-desktop -f release_tag=v1.0.3
+# It only downloads from the release; it never publishes, edits or deletes one.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release (or draft) whose installers to check, for example v1.0.3
+        required: true
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Leave empty to check the installers this workflow run built (its artifacts)
+        type: string
+        default: ''
+
+run-name: Installer check ${{ inputs.release_tag || '(this build)' }}
+
+permissions:
+  contents: write # draft releases and their files are only readable with write access
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, file: WonderComet-Setup.exe }
+          - { name: mac-arm64, os: macos-latest, file: WonderComet-mac-arm64.dmg }
+          - { name: mac-x64, os: macos-15-intel, file: WonderComet-mac-x64.dmg }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Fetch the installer from the release
+        if: inputs.release_tag != ''
+        timeout-minutes: 10
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --pattern "${{ matrix.file }}" --dir installer
+      - name: Fetch the installer this run built
+        if: inputs.release_tag == ''
+        timeout-minutes: 10
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: installer
+
+      - name: Install (Windows, silent setup)
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/install-check.ps1 -Phase install -Installer "installer/${{ matrix.file }}"
+      - name: Start, wait for health, quit, ports released (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/install-check.ps1 -Phase launch
+      - name: Uninstall (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/install-check.ps1 -Phase uninstall
+
+      - name: Mount the disk image and copy the app (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: bash scripts/install-check.sh install "installer/${{ matrix.file }}"
+      - name: Start, wait for health, quit, ports released (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: bash scripts/install-check.sh launch
+      - name: Remove the app (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: bash scripts/install-check.sh uninstall
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ matrix.name }}-install-check-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/wc-install-profile/logs
+            ${{ runner.temp }}/wc-install-app.log
+            ~/Library/Logs/Wonder Comet
